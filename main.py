@@ -1,3 +1,4 @@
+import os
 import sys
 import asyncio
 from telegram import BotCommand
@@ -63,7 +64,30 @@ async def post_init(application):
     except Exception as e:
         logger.warning(f"Could not set bot commands: {e}")
 
+async def post_shutdown(application):
+    from services import delayed_approvals
 
+    task = delayed_approvals._worker_task
+    delayed_approvals.stop_delayed_approvals_worker()
+
+    if task is not None:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def post_shutdown(application):
+    from services import delayed_approvals
+
+    task = delayed_approvals._worker_task
+    delayed_approvals.stop_delayed_approvals_worker()
+
+    if task is not None:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 async def error_handler(update, context):
     """Log uncaught errors gracefully."""
     logger.error(f"Uncaught exception occurred: {context.error}", exc_info=context.error)
@@ -85,7 +109,13 @@ def main():
     logger.info("Initializing Telegram Auto Accept Bot...")
 
     # Build Application
-    app = ApplicationBuilder().token(BOT_TOKEN).post_init(post_init).build()
+    app = (
+    ApplicationBuilder()
+    .token(BOT_TOKEN)
+    .post_init(post_init)
+    .post_shutdown(post_shutdown)
+    .build()
+    )
 
     # Error Handler
     app.add_error_handler(error_handler)
@@ -166,9 +196,23 @@ def main():
     admin_patterns = r"^(nav_admin_panel|admin_stats|admin_all_channels|nav_channels|channels_page:|chat_detail:|chat_welcome_menu:|chat_toggle_auto:|chat_toggle_welcome:|chat_preview_welcome:|chat_reset_welcome:|chat_forcesub_menu:|chat_toggle_forcesub:|chat_reset_forcesub:|chat_sendonly_menu:|chat_toggle_sendonly:|chat_set_sendonly_delay:|chat_prompt_pending:|chat_exec_pending:)"
     app.add_handler(CallbackQueryHandler(admin_callback_handler, pattern=admin_patterns))
 
-    # Start polling
-    logger.info("Bot is starting polling loop... Ready to accept join requests!")
-    app.run_polling(drop_pending_updates=True)
+    # Start Telegram Webhook
+logger.info("Starting Telegram webhook server...")
+
+webhook_url = os.environ["WEBHOOK_URL"].rstrip("/")
+webhook_path = os.environ["WEBHOOK_PATH"].strip("/")
+webhook_secret = os.environ["WEBHOOK_SECRET"]
+
+port = int(os.environ.get("PORT", "10000"))
+
+app.run_webhook(
+    listen="0.0.0.0",
+    port=port,
+    url_path=webhook_path,
+    webhook_url=f"{webhook_url}/{webhook_path}",
+    secret_token=webhook_secret,
+    drop_pending_updates=True
+)
 
 
 if __name__ == "__main__":
