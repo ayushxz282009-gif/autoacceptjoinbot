@@ -77,17 +77,6 @@ async def post_shutdown(application):
             pass
 
 
-async def post_shutdown(application):
-    from services import delayed_approvals
-
-    task = delayed_approvals._worker_task
-    delayed_approvals.stop_delayed_approvals_worker()
-
-    if task is not None:
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
 async def error_handler(update, context):
     """Log uncaught errors gracefully."""
     logger.error(f"Uncaught exception occurred: {context.error}", exc_info=context.error)
